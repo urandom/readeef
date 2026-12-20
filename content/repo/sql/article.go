@@ -153,7 +153,7 @@ func (r articleRepo) Count(user content.User, opts ...content.QueryOpt) (int64, 
 		login = user.Login
 	}
 
-	if o.FavoriteOnly {
+	if o.FavoriteOnly || o.NonFavoriteOnly {
 		renderData.Join += s.Article.StateFavoriteJoin
 	}
 	if o.ReadOnly || o.UnreadOnly {
@@ -217,7 +217,7 @@ func (r articleRepo) IDs(user content.User, opts ...content.QueryOpt) ([]content
 		login = user.Login
 	}
 
-	if o.FavoriteOnly {
+	if o.FavoriteOnly || o.NonFavoriteOnly {
 		renderData.Join += s.Article.StateFavoriteJoin
 	}
 	if o.ReadOnly || o.UnreadOnly || o.UnreadFirst {
@@ -386,7 +386,7 @@ func articleStateSet(
 	var args map[string]interface{}
 	renderData.Join, renderData.Where, _, _, args = constructSQLQueryOptions(user.Login, o, db)
 
-	if o.FavoriteOnly {
+	if o.FavoriteOnly || o.NonFavoriteOnly {
 		renderData.Join += s.Article.StateFavoriteJoin
 	}
 	if o.ReadOnly || o.UnreadOnly {
@@ -450,6 +450,22 @@ func constructSQLQueryOptions(
 		if opts.FavoriteOnly {
 			whereSlice = append(whereSlice, "af.article_id IS NOT NULL")
 		}
+		if opts.NonFavoriteOnly {
+			whereSlice = append(whereSlice, "af.article_id IS NULL")
+		}
+	}
+
+	// An ID cursor must not replace the date window on subsequent pages.
+	if opts.SortField == content.SortByID {
+		if opts.BeforeID > 0 {
+			whereSlice = append(whereSlice, "a.id < :before_id")
+			args[beforeID] = opts.BeforeID
+		}
+		if opts.AfterID > 0 {
+			whereSlice = append(whereSlice, "a.id > :after_id")
+			args[afterID] = opts.AfterID
+		}
+		opts.BeforeID, opts.AfterID = 0, 0
 	}
 
 	if clause := createRowValueClause(opts.BeforeID, opts.BeforeDate, opts.BeforeScore, "before", args); clause != "" {

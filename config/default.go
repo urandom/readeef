@@ -30,7 +30,7 @@ var DefaultCfg = `
 	formatter = "text" # text, json
 	access-file = ""   # stdout or a filename
 [api]
-	emulators = []     # ["tt-rss", "fever"]
+	emulators = []     # ["tt-rss", "fever", "freshrss"]
 [api.limits]
 	articles-per-query = 200
 [db]

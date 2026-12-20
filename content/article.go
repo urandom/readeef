@@ -68,6 +68,7 @@ type QueryOptions struct {
 	UnreadOnly      bool
 	UnreadFirst     bool
 	FavoriteOnly    bool
+	NonFavoriteOnly bool
 	UntaggedOnly    bool
 	IncludeScores   bool
 	HighScoredFirst bool
@@ -179,6 +180,11 @@ var (
 	// FavoriteOnly sets the query for favorite articles.
 	FavoriteOnly = QueryOpt{func(o *QueryOptions) {
 		o.FavoriteOnly = true
+	}}
+
+	// NonFavoriteOnly excludes favorite articles.
+	NonFavoriteOnly = QueryOpt{func(o *QueryOptions) {
+		o.NonFavoriteOnly = true
 	}}
 
 	// UntaggedOnly sets the query for untagged articles.
