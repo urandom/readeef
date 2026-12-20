@@ -16,6 +16,7 @@ import (
 	"github.com/urandom/handler/method"
 	"github.com/urandom/readeef"
 	"github.com/urandom/readeef/api/fever"
+	"github.com/urandom/readeef/api/freshrss"
 	"github.com/urandom/readeef/api/token"
 	"github.com/urandom/readeef/api/ttrss"
 	"github.com/urandom/readeef/config"
@@ -168,6 +169,18 @@ func emulatorRoutes(
 						[]byte(config.Auth.Secret), config.FeedManager.Converted.UpdateInterval,
 						log,
 					))
+				},
+			})
+		case "freshrss":
+			rr = append(rr, routes{
+				path: "/freshrss",
+				route: func(r chi.Router) {
+					r.Use(timeout(30*time.Second), gzip, access)
+					handler := freshrss.Handler(service, feedManager, processors,
+						[]byte(config.Auth.Secret), config.API.Limits.ArticlesPerQuery, log)
+					r.Mount("/api/greader.php", handler)
+					r.Mount("/greader.php", handler)
+					r.Mount("/", handler)
 				},
 			})
 		case "fever":

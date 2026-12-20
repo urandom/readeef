@@ -48,6 +48,24 @@ You might then want to turn that user into an administrator:
 
 > ./readeef -config $CONFIG_FILE user-admin set $USER_LOGIN admin true
 
+### Connecting a FreshRSS client
+
+Add `"freshrss"` to the emulator list in your TOML configuration and restart readeef.
+
+```toml
+[api]
+    emulators = ["freshrss"]
+```
+
+Select FreshRSS or Google Reader in your client and sign in with your readeef
+login and password. Use `https://your-server/api/v2/freshrss/api/greader.php`
+as the API URL. If the client adds `/api/greader.php` automatically, enter
+`https://your-server/api/v2/freshrss` instead.
+
+The emulator supports subscription and folder management, unread counts,
+article sync, and read and starred states. Folders correspond to readeef
+feed tags. Per-article labels and custom feed titles are unsupported.
+
 "But I just want to try it"
 ===========================
 
