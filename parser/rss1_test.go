@@ -1,9 +1,10 @@
 package parser
 
 import (
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/go-test/deep"
 )
 
 func TestParseRss1(t *testing.T) {
@@ -25,8 +26,8 @@ func TestParseRss1(t *testing.T) {
 				t.Errorf("ParseRss1() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("ParseRss1() = %v, want %v", got, tt.want)
+			if diff := deep.Equal(got, tt.want); diff != nil {
+				t.Errorf("ParseRss1() = %v", diff)
 			}
 		})
 	}
