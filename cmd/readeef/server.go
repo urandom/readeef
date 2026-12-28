@@ -103,12 +103,17 @@ func runServer(cfg config.Config, args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	var baseService repo.Service
-	baseService, err = sql.NewService(cfg.DB.Driver, cfg.DB.Connect, logger)
+	sqlService, err := sql.NewService(cfg.DB.Driver, cfg.DB.Connect, logger)
 	if err != nil {
 		return errors.WithMessage(err, "creating content service")
 	}
 
+	for _, emulator := range cfg.API.Emulators {
+		if emulator == "miniflux" {
+			sqlService.TrackArticleChanges()
+		}
+	}
+	var baseService repo.Service = sqlService
 	if cfg.Log.RepoCallDuration {
 		baseService = logging.NewService(baseService, logger)
 	}

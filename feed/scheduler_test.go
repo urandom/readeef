@@ -13,6 +13,43 @@ import (
 	"github.com/urandom/readeef/log"
 )
 
+func TestSchedulerRefresh(t *testing.T) {
+	var cfg config.Log
+	cfg.Converted.Writer = os.Stderr
+	s := NewScheduler(log.WithStd(cfg))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Start(ctx)
+	first := true
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if first {
+			first = false
+			w.Write([]byte(rss2Xml))
+		} else {
+			w.Write([]byte(rss2Xmlv2))
+		}
+	}))
+	defer ts.Close()
+	f := content.Feed{ID: 1, Link: ts.URL}
+	updates := s.ScheduleFeed(ctx, f, time.Hour)
+	for _, want := range []int{2, 1} {
+		if want == 1 {
+			s.Refresh([]content.FeedID{f.ID})
+		}
+		select {
+		case data := <-updates:
+			if data.IsErr() || len(data.Feed.Articles) != want {
+				t.Fatalf("expected %d articles, got %+v", want, data)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for refresh")
+		}
+	}
+	if parsed, err := s.Fetch(f); err != nil || len(parsed.Articles) != 1 {
+		t.Fatalf("unexpected immediate refresh: %+v, %v", parsed, err)
+	}
+}
+
 func TestScheduler_ScheduleFeed(t *testing.T) {
 	type args struct {
 		timeout time.Duration
@@ -70,11 +107,8 @@ func TestScheduler_ScheduleFeed(t *testing.T) {
 
 			cfg := config.Log{}
 			cfg.Converted.Writer = os.Stderr
-			s := Scheduler{
-				ops:    make(chan feedOp),
-				client: &http.Client{Timeout: tt.connectTimeout},
-				log:    log.WithStd(cfg),
-			}
+			s := NewScheduler(log.WithStd(cfg))
+			s.client.Timeout = tt.connectTimeout
 
 			go s.Start(ctx)
 

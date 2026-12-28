@@ -12,6 +12,9 @@ type BoltStorage struct {
 	db *bolt.DB
 }
 
+// DB allows API emulators to use separate buckets in the open token store.
+func (b BoltStorage) DB() *bolt.DB { return b.db }
+
 var (
 	bucket = []byte("token-bucket")
 )

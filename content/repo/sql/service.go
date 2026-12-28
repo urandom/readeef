@@ -14,7 +14,7 @@ type Service struct {
 	tag          repo.Tag
 	feed         repo.Feed
 	subscription repo.Subscription
-	article      repo.Article
+	article      articleRepo
 	extract      repo.Extract
 	scores       repo.Scores
 	thumbnail    repo.Thumbnail
@@ -34,7 +34,7 @@ func NewService(driver, source string, log log.Log) (Service, error) {
 			tag:          tagRepo{db, log},
 			feed:         feedRepo{db, log},
 			subscription: subscriptionRepo{db, log},
-			article:      articleRepo{db, log},
+			article:      articleRepo{db: db, log: log},
 			extract:      extractRepo{db, log},
 			scores:       scoresRepo{db, log},
 			thumbnail:    thumbnailRepo{db, log},
@@ -62,6 +62,11 @@ func (s Service) SubscriptionRepo() repo.Subscription {
 
 func (s Service) ArticleRepo() repo.Article {
 	return s.article
+}
+
+// TrackArticleChanges enables incremental sync across all clients of this service.
+func (s *Service) TrackArticleChanges() {
+	s.article.trackChanges = true
 }
 
 func (s Service) ExtractRepo() repo.Extract {

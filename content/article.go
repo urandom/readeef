@@ -16,10 +16,11 @@ type Article struct {
 	Guid   sql.NullString `json:"-"`
 	FeedID FeedID         `db:"feed_id" json:"feedID"`
 
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Link        string    `json:"link"`
-	Date        time.Time `json:"date"`
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	Link        string       `json:"link"`
+	Date        time.Time    `json:"date"`
+	ChangedAt   sql.NullTime `db:"changed_at" json:"-"`
 
 	Read          bool   `json:"read"`
 	Favorite      bool   `json:"favorite"`
@@ -48,6 +49,9 @@ const (
 	DefaultSort sortingField = iota
 	SortByID
 	SortByDate
+	SortByChange
+	SortByTitle
+	SortByStatus
 )
 
 const (
@@ -76,6 +80,10 @@ type QueryOptions struct {
 	AfterID         ArticleID
 	BeforeDate      time.Time
 	AfterDate       time.Time
+	IncludeChanges  bool
+	ChangedAfter    time.Time
+	ChangedBefore   time.Time
+	SearchTerm      string
 	BeforeScore     int64
 	AfterScore      int64
 	IDs             []ArticleID
@@ -136,6 +144,19 @@ func TimeRange(after, before time.Time) QueryOpt {
 		o.AfterDate = after
 		o.BeforeDate = before
 	}}
+}
+
+// Changes includes per-user state timestamps and optionally filters by them.
+func Changes(after, before time.Time) QueryOpt {
+	return QueryOpt{func(o *QueryOptions) {
+		o.IncludeChanges = true
+		o.ChangedAfter, o.ChangedBefore = after, before
+	}}
+}
+
+// SearchTerm matches text in an article's title or description.
+func SearchTerm(term string) QueryOpt {
+	return QueryOpt{func(o *QueryOptions) { o.SearchTerm = term }}
 }
 
 // ScoreRange sets the minimum and maximum scores of returned articles.
