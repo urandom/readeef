@@ -87,6 +87,22 @@ func (fm *FeedManager) RemoveFeed(feed content.Feed) {
 	}
 }
 
+// RefreshFeeds requests a check by each feed's scheduled worker.
+func (fm *FeedManager) RefreshFeeds(ids []content.FeedID) {
+	fm.scheduler.Refresh(ids)
+}
+
+// RefreshFeed immediately fetches and saves one subscribed feed.
+func (fm *FeedManager) RefreshFeed(f content.Feed) error {
+	parsed, err := fm.scheduler.Fetch(f)
+	if err != nil {
+		return err
+	}
+	f.Refresh(fm.processParserFeed(parsed))
+	_, err = fm.repo.Update(&f)
+	return err
+}
+
 func (fm *FeedManager) AddFeedByLink(link string) (content.Feed, error) {
 	u, err := url.Parse(link)
 	if err == nil {

@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS users_articles_favorite (
 	FOREIGN KEY(user_login) REFERENCES users(login) ON DELETE CASCADE,
 	FOREIGN KEY(article_id) REFERENCES articles(id) ON DELETE CASCADE
 )`, `
+CREATE TABLE IF NOT EXISTS users_articles_changes (
+	user_login TEXT REFERENCES users(login) ON DELETE CASCADE,
+	article_id BIGINT REFERENCES articles(id) ON DELETE CASCADE,
+	changed_at TIMESTAMP NOT NULL,
+	PRIMARY KEY(user_login, article_id)
+)`, `
 CREATE TABLE IF NOT EXISTS articles_scores (
 	article_id BIGINT,
 	score  INTEGER,

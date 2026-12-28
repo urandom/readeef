@@ -18,6 +18,7 @@ import (
 
 type Scheduler struct {
 	ops    chan feedOp
+	done   chan struct{}
 	client *http.Client
 	log    log.Log
 }
@@ -30,6 +31,7 @@ type UpdateData struct {
 func NewScheduler(log log.Log) Scheduler {
 	return Scheduler{
 		ops:    make(chan feedOp),
+		done:   make(chan struct{}),
 		client: &http.Client{Timeout: 30 * time.Second},
 		log:    log,
 	}
@@ -42,13 +44,40 @@ type schedulePayload struct {
 	feed       content.Feed
 	update     time.Duration
 	updateData chan UpdateData
+	refresh    chan struct{}
+}
+
+// Refresh wakes the existing workers, coalescing repeated requests per feed.
+func (s Scheduler) Refresh(ids []content.FeedID) {
+	op := func(feeds feedMap) {
+		for _, id := range ids {
+			select {
+			case feeds[id].refresh <- struct{}{}:
+			default:
+			}
+		}
+	}
+	select {
+	case s.ops <- op:
+	case <-s.done:
+	}
+}
+
+// Fetch downloads a feed once without changing its periodic schedule.
+func (s Scheduler) Fetch(f content.Feed) (parser.Feed, error) {
+	data, _ := s.downloadFeed(schedulePayload{feed: f}, nil)
+	if data.IsErr() {
+		return parser.Feed{}, data
+	}
+	return data.Feed, nil
 }
 
 func (s Scheduler) ScheduleFeed(ctx context.Context, feed content.Feed, update time.Duration) <-chan UpdateData {
 	ret := make(chan UpdateData)
 
-	s.ops <- func(feedMap feedMap) {
+	op := func(feedMap feedMap) {
 		if _, ok := feedMap[feed.ID]; ok {
+			close(ret)
 			return
 		}
 
@@ -56,51 +85,59 @@ func (s Scheduler) ScheduleFeed(ctx context.Context, feed content.Feed, update t
 			feed:       feed,
 			update:     update,
 			updateData: ret,
+			refresh:    make(chan struct{}, 1),
 		}
 		feedMap[feed.ID] = payload
 
-		go s.updateFeed(ctx, payload, []byte{})
+		go s.updateFeed(ctx, payload)
 	}
 
+	select {
+	case s.ops <- op:
+	case <-s.done:
+		close(ret)
+	}
 	return ret
 }
 
-func (s Scheduler) unscheduleFeed(ctx context.Context, feed content.Feed) {
-	s.ops <- func(feedMap feedMap) {
-		s.log.Infof("Unscheduling updates for feed %s", feed)
-		payload := feedMap[feed.ID]
+func (s Scheduler) updateFeed(ctx context.Context, payload schedulePayload) {
+	feed := payload.feed
+	defer func() {
+		select {
+		case s.ops <- func(feeds feedMap) { delete(feeds, feed.ID) }:
+		case <-s.done:
+		}
 		close(payload.updateData)
+	}()
 
-		delete(feedMap, feed.ID)
-	}
-}
-
-func (s Scheduler) updateFeed(ctx context.Context, payload schedulePayload, contentHash []byte) {
-	select {
-	case <-ctx.Done():
-		s.unscheduleFeed(ctx, payload.feed)
-		return
-	default:
-		var data UpdateData
-		feed := payload.feed
+	var contentHash []byte
+	for ctx.Err() == nil {
 		now := time.Now()
-
 		if len(contentHash) == 0 || (!feed.SkipHours[now.Hour()] && !feed.SkipDays[now.Weekday().String()]) {
+			var data UpdateData
 			data, contentHash = s.downloadFeed(payload, contentHash)
+			if data.isUpdated() || data.IsErr() {
+				select {
+				case payload.updateData <- data:
+				case <-ctx.Done():
+					return
+				case <-s.done:
+					return
+				}
+			}
 		}
 
+		timer := time.NewTimer(payload.update)
 		select {
+		case <-timer.C:
+		case <-payload.refresh:
+			timer.Stop()
 		case <-ctx.Done():
-			s.unscheduleFeed(ctx, payload.feed)
+			timer.Stop()
 			return
-		default:
-			s.log.Debugf("Sending update data for feed %s", payload.feed)
-			if data.isUpdated() || data.IsErr() {
-				payload.updateData <- data
-			}
-
-			<-time.After(payload.update)
-			s.updateFeed(ctx, payload, contentHash)
+		case <-s.done:
+			timer.Stop()
+			return
 		}
 	}
 }
@@ -155,6 +192,7 @@ func (u UpdateData) Error() string {
 }
 
 func (s Scheduler) Start(ctx context.Context) {
+	defer close(s.done)
 	feedMap := feedMap{}
 
 	for {

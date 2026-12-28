@@ -66,6 +66,40 @@ The emulator supports subscription and folder management, unread counts,
 article sync, and read and starred states. Folders correspond to readeef
 feed tags. Per-article labels and custom feed titles are unsupported.
 
+### Connecting a Miniflux client
+
+Add `"miniflux"` to the existing emulator list and restart readeef.
+
+```toml
+[api]
+    emulators = ["miniflux"]
+```
+
+Enter `https://your-server/api/v2/miniflux` as the server URL. Clients append
+`/v1` to this address. Use your readeef login and password for HTTP Basic
+authentication, or create an API key for each client.
+
+```sh
+curl -u "$USER_LOGIN" -H 'Content-Type: application/json' \
+    -d '{"description":"My phone"}' https://your-server/api/v2/miniflux/v1/api-keys
+```
+
+Copy the returned `token` into the client's API key field. It is shown once.
+List keys with `GET /v1/api-keys` and revoke one with `DELETE /v1/api-keys/{id}`.
+Changing your readeef password invalidates your keys. Key digests, category
+IDs and custom feed titles are stored in the configured token database.
+
+The emulator supports feed discovery, subscriptions, refresh, categories,
+counters, entry sync, read and starred states, and full text extraction when
+configured. A feed starts in its lowest-ID tag or in `Uncategorized`. Moving it
+changes the primary tag and preserves other tags. **Deleting a category
+unsubscribes you from its primary feeds.** Other users keep their subscriptions.
+
+Entry search matches text in titles and descriptions. Publication time stands
+in for creation time and the initial change time. With Miniflux enabled, readeef
+records subsequent read and starred changes per user. Administration, sharing,
+per-entry tags and third-party integrations are outside this emulator's scope.
+
 "But I just want to try it"
 ===========================
 

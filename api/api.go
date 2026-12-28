@@ -17,6 +17,7 @@ import (
 	"github.com/urandom/readeef"
 	"github.com/urandom/readeef/api/fever"
 	"github.com/urandom/readeef/api/freshrss"
+	"github.com/urandom/readeef/api/miniflux"
 	"github.com/urandom/readeef/api/token"
 	"github.com/urandom/readeef/api/ttrss"
 	"github.com/urandom/readeef/config"
@@ -65,7 +66,7 @@ func Mux(
 		routes = append(routes, hubbubRoutes(service, log, gzip, access))
 	}
 
-	emulatorRoutes := emulatorRoutes(ctx, service, searchProvider, feedManager, processors, config, log, gzip, access)
+	emulatorRoutes := emulatorRoutes(ctx, service, searchProvider, feedManager, processors, extractor, storage, config, log, gzip, access)
 	routes = append(routes, emulatorRoutes...)
 
 	routes = append(routes, mainRoutes(
@@ -106,9 +107,9 @@ func hasProxy(config config.Config) bool {
 	return false
 }
 
-func initTokenStorage(config config.Auth) (token.Storage, error) {
+func initTokenStorage(config config.Auth) (token.BoltStorage, error) {
 	if err := os.MkdirAll(filepath.Dir(config.TokenStoragePath), 0777); err != nil {
-		return nil, errors.Wrapf(err, "creating token storage path %s", config.TokenStoragePath)
+		return token.BoltStorage{}, errors.Wrapf(err, "creating token storage path %s", config.TokenStoragePath)
 	}
 
 	return token.NewBoltStorage(config.TokenStoragePath)
@@ -149,6 +150,8 @@ func emulatorRoutes(
 	searchProvider search.Provider,
 	feedManager *readeef.FeedManager,
 	processors []processor.Article,
+	extractor extract.Generator,
+	storage token.BoltStorage,
 	config config.Config,
 	log log.Log,
 	gzip, access mw,
@@ -169,6 +172,15 @@ func emulatorRoutes(
 						[]byte(config.Auth.Secret), config.FeedManager.Converted.UpdateInterval,
 						log,
 					))
+				},
+			})
+		case "miniflux":
+			rr = append(rr, routes{
+				path: "/miniflux",
+				route: func(r chi.Router) {
+					r.Use(timeout(30*time.Second), gzip, access)
+					r.Mount("/", miniflux.Handler(service, feedManager, processors, extractor,
+						storage.DB(), []byte(config.Auth.Secret), config.API.Limits.ArticlesPerQuery, log))
 				},
 			})
 		case "freshrss":

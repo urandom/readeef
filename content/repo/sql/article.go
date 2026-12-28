@@ -27,7 +27,8 @@ var (
 )
 
 type articleRepo struct {
-	db *db.DB
+	db           *db.DB
+	trackChanges bool
 
 	log log.Log
 }
@@ -220,7 +221,7 @@ func (r articleRepo) IDs(user content.User, opts ...content.QueryOpt) ([]content
 	if o.FavoriteOnly || o.NonFavoriteOnly {
 		renderData.Join += s.Article.StateFavoriteJoin
 	}
-	if o.ReadOnly || o.UnreadOnly || o.UnreadFirst {
+	if o.ReadOnly || o.UnreadOnly || o.UnreadFirst || o.SortField == content.SortByStatus {
 		renderData.Join += s.Article.StateUnreadJoin
 	}
 
@@ -261,7 +262,7 @@ func (r articleRepo) Read(
 	user content.User,
 	opts ...content.QueryOpt,
 ) error {
-	return articleStateSet(readState, state, user, r.db, r.log, opts)
+	return r.setState(readState, state, user, opts)
 }
 
 func (r articleRepo) Favor(
@@ -269,7 +270,7 @@ func (r articleRepo) Favor(
 	user content.User,
 	opts ...content.QueryOpt,
 ) error {
-	return articleStateSet(favoriteState, state, user, r.db, r.log, opts)
+	return r.setState(favoriteState, state, user, opts)
 }
 
 type staleArgs struct {
@@ -312,6 +313,9 @@ func getArticles(login content.Login, dbo *db.DB, log log.Log, opts content.Quer
 	if opts.IncludeScores {
 		renderData.Columns += ", asco.score"
 	}
+	if opts.IncludeChanges {
+		renderData.Columns += ", ac.changed_at"
+	}
 
 	buf := pool.Buffer.Get()
 	defer pool.Buffer.Put(buf)
@@ -341,14 +345,13 @@ const (
 	favoriteState stateType = iota
 )
 
-func articleStateSet(
+func (r articleRepo) setState(
 	stateType stateType,
 	state bool,
 	user content.User,
-	db *db.DB,
-	log log.Log,
 	opts []content.QueryOpt,
 ) error {
+	db, log := r.db, r.log
 	if err := instantiateStateTemplates(db.SQL()); err != nil {
 		return errors.WithMessage(err, "instantiating article state templates")
 	}
@@ -401,6 +404,40 @@ func articleStateSet(
 	}
 
 	log.Debugf("Articles state SQL:\n%s\nArgs:%v\n", buf.String(), args)
+	if r.trackChanges || o.IncludeChanges {
+		// Select the affected rows before applying the mutation: a read or
+		// favorite filter may no longer match after the state changes.
+		join, where := renderData.Join, renderData.Where
+		column, exists := "au.article_id", state
+		if stateType == favoriteState {
+			column, exists = "af.article_id", !state
+			if !o.FavoriteOnly && !o.NonFavoriteOnly {
+				join += s.Article.StateFavoriteJoin
+			}
+		} else if !o.ReadOnly && !o.UnreadOnly {
+			join += s.Article.StateUnreadJoin
+		}
+		if where == "" {
+			where = "WHERE "
+		} else {
+			where += " AND "
+		}
+		where += column + " IS "
+		if exists {
+			where += "NOT "
+		}
+		query := `INSERT INTO users_articles_changes (user_login, article_id, changed_at)
+			SELECT uf.user_login, a.id, :changed_at FROM articles a ` + s.Article.CountUserFeedsJoin + join + where + `NULL
+			ON CONFLICT (user_login, article_id) DO UPDATE SET changed_at = excluded.changed_at`
+		args["changed_at"] = time.Now().UTC()
+		return db.WithTx(func(tx *sqlx.Tx) error {
+			if _, err := tx.NamedExec(query, args); err != nil {
+				return errors.Wrap(err, "recording article state changes")
+			}
+			_, err := tx.NamedExec(buf.String(), args)
+			return errors.Wrap(err, "executing article state statement")
+		})
+	}
 	if err := db.WithNamedStmt(buf.String(), nil, func(stmt *sqlx.NamedStmt) error {
 		_, err := stmt.Exec(args)
 		return err
@@ -455,8 +492,24 @@ func constructSQLQueryOptions(
 		}
 	}
 
+	if opts.SearchTerm != "" {
+		escape := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+		args["search_term"] = "%" + escape.Replace(strings.ToLower(opts.SearchTerm)) + "%"
+		whereSlice = append(whereSlice, "(LOWER(a.title) LIKE :search_term ESCAPE '!' OR LOWER(a.description) LIKE :search_term ESCAPE '!')")
+	}
+	if hasUser && (opts.IncludeChanges || opts.SortField == content.SortByChange) {
+		join += " LEFT JOIN users_articles_changes ac ON ac.article_id = a.id AND ac.user_login = uf.user_login "
+		if !opts.ChangedAfter.IsZero() {
+			whereSlice = append(whereSlice, "COALESCE(ac.changed_at, a.date) > :changed_after")
+			args["changed_after"] = opts.ChangedAfter
+		}
+		if !opts.ChangedBefore.IsZero() {
+			whereSlice = append(whereSlice, "COALESCE(ac.changed_at, a.date) < :changed_before")
+			args["changed_before"] = opts.ChangedBefore
+		}
+	}
 	// An ID cursor must not replace the date window on subsequent pages.
-	if opts.SortField == content.SortByID {
+	if opts.SortField == content.SortByID || opts.IncludeChanges {
 		if opts.BeforeID > 0 {
 			whereSlice = append(whereSlice, "a.id < :before_id")
 			args[beforeID] = opts.BeforeID
@@ -589,6 +642,12 @@ func constructSQLQueryOptions(
 		fields = append(fields, "a.id")
 	case content.SortByDate:
 		fields = append(fields, "a.date")
+	case content.SortByChange:
+		fields = append(fields, "COALESCE(ac.changed_at, a.date)")
+	case content.SortByTitle:
+		fields = append(fields, "a.title")
+	case content.SortByStatus:
+		fields = append(fields, "CASE WHEN au.article_id IS NULL THEN 0 ELSE 1 END")
 	}
 
 	var order string
@@ -597,6 +656,12 @@ func constructSQLQueryOptions(
 
 		if sortingOrder == content.DescendingOrder {
 			order += " DESC"
+		}
+		if opts.IncludeChanges && sortingField != content.SortByID {
+			order += ", a.id"
+			if sortingOrder == content.DescendingOrder {
+				order += " DESC"
+			}
 		}
 	}
 
