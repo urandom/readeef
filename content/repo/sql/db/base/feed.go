@@ -25,8 +25,8 @@ const (
 	createFeed = `
 INSERT INTO feeds(link, title, description, hub_link, site_link, update_error, subscribe_error)
 SELECT :link, :title, :description, :hub_link, :site_link, :update_error, :subscribe_error EXCEPT SELECT link, title, description, hub_link, site_link, update_error, subscribe_error FROM feeds WHERE link = :link`
-	updateFeed = `UPDATE feeds SET link = :link, title = :title, description = :description, hub_link = :hub_link, site_link = :site_link, update_error = :update_error, subscribe_error = :subscribe_error WHERE id = :id`
-	deleteFeed = `DELETE FROM feeds WHERE id = :id`
+	updateFeed = `UPDATE feeds SET title = :title, description = :description, hub_link = :hub_link, site_link = :site_link, update_error = :update_error, subscribe_error = :subscribe_error WHERE id = :id AND link = :link`
+	deleteFeed = `DELETE FROM feeds WHERE id = :id AND link = :link`
 
 	getFeedUsers = `
 SELECT u.login, u.first_name, u.last_name, u.email, u.admin, u.active,

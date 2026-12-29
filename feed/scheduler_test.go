@@ -241,3 +241,48 @@ const (
 </rss>
 `
 )
+
+func TestUnscheduleCancelsDownloadAndReleasesID(t *testing.T) {
+	var cfg config.Log
+	cfg.Converted.Writer = os.Stderr
+	s := NewScheduler(log.WithStd(cfg))
+	started := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			close(started)
+			<-r.Context().Done()
+			return
+		}
+		w.Write([]byte(rss2Xml))
+	}))
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	go s.Start(ctx)
+	f := content.Feed{ID: 1, Link: ts.URL + "/old"}
+	old := s.ScheduleFeed(ctx, f, time.Hour)
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("download never started")
+	}
+	s.Unschedule(f)
+	f.Link = ts.URL + "/new"
+	replacement := s.ScheduleFeed(ctx, f, time.Hour)
+	select {
+	case _, ok := <-old:
+		if ok {
+			t.Fatal("obsolete worker published an update")
+		}
+	case <-ctx.Done():
+		t.Fatal("obsolete worker did not stop")
+	}
+	select {
+	case update, ok := <-replacement:
+		if !ok || update.IsErr() || len(update.Feed.Articles) == 0 {
+			t.Fatalf("replacement worker failed: %+v", update)
+		}
+	case <-ctx.Done():
+		t.Fatal("replacement worker did not run")
+	}
+}
