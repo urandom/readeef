@@ -15,6 +15,10 @@ A single binary may be built from the sources. It current contains three subcomm
 
 > go build github.com/urandom/readeef/cmd/readeef
 
+The optional desktop client builds with `go build ./cmd/readeef-client`.
+On Linux, install the GTK 3 and WebKitGTK 4.1 development packages with
+`pkg-config` before building the client or running `go test ./...`.
+
 Unless you are using SQLite, readeef will need to be configured as well. readeef uses TOML for configuration. A minimal configuration file might be something like this:
 
 ```

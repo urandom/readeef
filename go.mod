@@ -65,8 +65,8 @@ require (
 	github.com/urandom/embed v0.0.0-20170808163453-edcd0ba12cd1
 	github.com/urandom/handler v0.8.6
 	github.com/urandom/text-summary v0.0.0-20150104142726-3e2dd4c46c53
+	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
 	github.com/willf/bitset v1.1.3 // indirect
-	github.com/zserge/webview v0.0.0-20180817065719-24af6cb9b33b
 	golang.org/x/crypto v0.1.0
 	golang.org/x/net v0.7.0
 	golang.org/x/oauth2 v0.0.0-20180620175406-ef147856a6dd // indirect
@@ -81,3 +81,6 @@ require (
 )
 
 go 1.13
+
+// WebKitGTK 4.1 support from webview/webview_go#62.
+replace github.com/webview/webview_go => github.com/lvlrt/webview_go v0.0.0-20250119213827-fc6fe8152db0

@@ -4,125 +4,81 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-	"strings"
-	"time"
 
-	"github.com/zserge/webview"
-)
-
-var (
-	cfg config
+	webview "github.com/webview/webview_go"
 )
 
 func main() {
-	var err error
-	cfg, err = readConfig()
+	cfg, err := readConfig()
 	if err != nil {
 		log.Println("Error reading config file:", err)
 	}
 
-	var w webview.WebView
-	if cfg.URL == "" {
-		w = openSettingsWindow()
-	} else {
-		w = openReadeefWindow(cfg.URL)
+	w := webview.New(true)
+	defer w.Destroy()
+	w.SetTitle("readeef")
+	if err := w.Bind("openLink", func(link string) error {
+		if err := validateURL(link); err != nil {
+			return err
+		}
+		return open(link)
+	}); err != nil {
+		log.Fatal(err)
 	}
-
+	w.Init(`
+document.addEventListener('open-link', event => {
+	event.preventDefault();
+	window.openLink(event.detail).catch(alert);
+});
+`)
+	if cfg.URL == "" {
+		w.SetSize(640, 480, webview.HintNone)
+		if err := w.Bind("setServer", func(link string) error {
+			if err := validateURL(link); err != nil {
+				return err
+			}
+			if err := writeConfig(config{URL: link}); err != nil {
+				return err
+			}
+			w.Dispatch(func() {
+				w.Unbind("setServer")
+				w.SetSize(1280, 720, webview.HintNone)
+				w.Navigate(link)
+			})
+			return nil
+		}); err != nil {
+			log.Fatal(err)
+		}
+		w.SetHtml(settingsHTML)
+	} else {
+		w.SetSize(1280, 720, webview.HintNone)
+		w.Navigate(cfg.URL)
+	}
 	w.Run()
 }
 
-func settings(url string, width, height int) webview.Settings {
-	return webview.Settings{
-		Width:     width,
-		Height:    height,
-		Resizable: true,
-		Title:     "readeef",
-		URL:       url,
-		Debug:     true,
-		ExternalInvokeCallback: webviewRPC,
+func validateURL(link string) error {
+	u, err := url.Parse(link)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return fmt.Errorf("expected an absolute HTTP or HTTPS URL")
 	}
-}
-
-func openSettingsWindow() webview.WebView {
-	return webview.New(settings("data:text/html, "+url.PathEscape(settingsHTML), 640, 480))
-}
-
-func openReadeefWindow(u string) webview.WebView {
-	w := webview.New(settings(u, 1280, 720))
-	time.AfterFunc(time.Second, func() {
-		onReadeefLoad(w)
-	})
-
-	return w
-}
-
-func webviewRPC(w webview.WebView, data string) {
-	parts := strings.SplitN(data, ":", 2)
-	switch parts[0] {
-	case "set-url":
-		u, err := url.Parse(parts[1])
-		if err != nil {
-			w.Dialog(webview.DialogTypeAlert, webview.DialogFlagError, "Error", fmt.Sprintf("Error: %s", err))
-			return
-		}
-		if !u.IsAbs() {
-			w.Dialog(webview.DialogTypeAlert, webview.DialogFlagError, "Error", fmt.Sprintf("URL not absolute: %s", parts[1]))
-			return
-		}
-		go w.Exit()
-
-		cfg.URL = u.String()
-		writeConfig(cfg)
-
-		openReadeefWindow(cfg.URL).Run()
-	case "open":
-		if err := open(parts[1]); err != nil {
-			w.Dialog(webview.DialogTypeAlert, webview.DialogFlagError, "Error", err.Error())
-		}
-	}
-}
-
-func onReadeefLoad(w webview.WebView) {
-	w.Dispatch(func() {
-		w.Eval(`
-document.body.addEventListener('open-link', (event) => {
-	event.preventDefault();
-	window.webkit.messageHandlers.external.postMessage("open:" + event.detail);
-})
-`)
-	})
+	return nil
 }
 
 const settingsHTML = `
 <!doctype html>
 <html>
-	<head>
-		<script
-			  src="https://code.jquery.com/jquery-3.3.1.slim.min.js"
-			  integrity="sha256-3edrmyuQ0w65f8gfBsqowzjJe2iM6n0nKciPUp8y+7E="
-			  crossorigin="anonymous"></script>
-	</head>
 	<body>
 		<form>
-			<h1>Please enter the url of your readeef server:</h1>
-			<input name="server" placeholder="readeef url"><input type="submit"><br>
+			<h1>Please enter the URL of your readeef server:</h1>
+			<input type="url" name="server" placeholder="readeef URL" required>
+			<input type="submit">
 		</form>
 		<script>
-
-var rpcData = {
-	targetURL: null,
-};
-$('form').on('submit', function(event) {
-	event.preventDefault();
-	window.webkit.messageHandlers.external.postMessage("set-url:" + $("[name=server]").val());
-	setTimeout(processResult, 10);
-});
-
-function processResult() {
-	if (rpcData.targetURL) {
-		location = rpcData.targetURL;
-	}
-}
+		document.querySelector('form').onsubmit = event => {
+			event.preventDefault();
+			window.setServer(event.target.elements.server.value).catch(alert);
+		};
 		</script>
 	</body>
 </html>
