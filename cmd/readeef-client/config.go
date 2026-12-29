@@ -27,7 +27,7 @@ func readConfig() (config, error) {
 }
 
 func writeConfig(c config) error {
-	if err := os.MkdirAll(configPath, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(configPath), 0755); err != nil {
 		return errors.Wrap(err, "creating config directory")
 	}
 
