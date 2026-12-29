@@ -157,7 +157,6 @@ func (r feedRepo) Update(feed *content.Feed) ([]content.Article, error) {
 
 	s := r.db.SQL()
 	if err := r.db.WithTx(func(tx *sqlx.Tx) error {
-		var changed int64
 		var err error
 
 		if feed.ID != 0 {
@@ -167,17 +166,18 @@ func (r feedRepo) Update(feed *content.Feed) ([]content.Article, error) {
 					return errors.Wrap(err, "executing feed update stmt")
 				}
 
-				if changed, err = res.RowsAffected(); err != nil {
-					changed = 0
+				// A download can outlive the subscription, and SQLite can reuse its ID.
+				if changed, err := res.RowsAffected(); err != nil {
+					return err
+				} else if changed == 0 {
+					return content.ErrNoContent
 				}
 
 				return nil
 			}); err != nil {
 				return errors.Wrap(err, "executing feed update stmt")
 			}
-		}
-
-		if changed == 0 {
+		} else {
 			id, err := r.db.CreateWithID(tx, r.db.SQL().Feed.Create, feed)
 
 			if err != nil {

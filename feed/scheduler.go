@@ -45,6 +45,7 @@ type schedulePayload struct {
 	update     time.Duration
 	updateData chan UpdateData
 	refresh    chan struct{}
+	cancel     context.CancelFunc
 }
 
 // Refresh wakes the existing workers, coalescing repeated requests per feed.
@@ -63,9 +64,22 @@ func (s Scheduler) Refresh(ids []content.FeedID) {
 	}
 }
 
+// Unschedule removes the worker before a replacement can register the same ID.
+func (s Scheduler) Unschedule(f content.Feed) {
+	select {
+	case s.ops <- func(feeds feedMap) {
+		if p, ok := feeds[f.ID]; ok && p.feed.Link == f.Link {
+			delete(feeds, f.ID)
+			p.cancel()
+		}
+	}:
+	case <-s.done:
+	}
+}
+
 // Fetch downloads a feed once without changing its periodic schedule.
 func (s Scheduler) Fetch(f content.Feed) (parser.Feed, error) {
-	data, _ := s.downloadFeed(schedulePayload{feed: f}, nil)
+	data, _ := s.downloadFeed(context.Background(), f, nil)
 	if data.IsErr() {
 		return parser.Feed{}, data
 	}
@@ -81,7 +95,9 @@ func (s Scheduler) ScheduleFeed(ctx context.Context, feed content.Feed, update t
 			return
 		}
 
+		ctx, cancel := context.WithCancel(ctx)
 		payload := schedulePayload{
+			cancel:     cancel,
 			feed:       feed,
 			update:     update,
 			updateData: ret,
@@ -104,9 +120,14 @@ func (s Scheduler) updateFeed(ctx context.Context, payload schedulePayload) {
 	feed := payload.feed
 	defer func() {
 		select {
-		case s.ops <- func(feeds feedMap) { delete(feeds, feed.ID) }:
+		case s.ops <- func(feeds feedMap) {
+			if feeds[feed.ID].refresh == payload.refresh {
+				delete(feeds, feed.ID)
+			}
+		}:
 		case <-s.done:
 		}
+		payload.cancel()
 		close(payload.updateData)
 	}()
 
@@ -115,7 +136,10 @@ func (s Scheduler) updateFeed(ctx context.Context, payload schedulePayload) {
 		now := time.Now()
 		if len(contentHash) == 0 || (!feed.SkipHours[now.Hour()] && !feed.SkipDays[now.Weekday().String()]) {
 			var data UpdateData
-			data, contentHash = s.downloadFeed(payload, contentHash)
+			data, contentHash = s.downloadFeed(ctx, feed, contentHash)
+			if ctx.Err() != nil {
+				return
+			}
 			if data.isUpdated() || data.IsErr() {
 				select {
 				case payload.updateData <- data:
@@ -142,11 +166,14 @@ func (s Scheduler) updateFeed(ctx context.Context, payload schedulePayload) {
 	}
 }
 
-func (s Scheduler) downloadFeed(payload schedulePayload, contentHash []byte) (UpdateData, []byte) {
-	feed := payload.feed
+func (s Scheduler) downloadFeed(ctx context.Context, feed content.Feed, contentHash []byte) (UpdateData, []byte) {
 
 	s.log.Infof("Downloading content for feed %s", feed)
-	resp, err := s.client.Get(feed.Link)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed.Link, nil)
+	if err != nil {
+		return UpdateData{message: err.Error()}, contentHash
+	}
+	resp, err := s.client.Do(req)
 
 	if err != nil {
 		return UpdateData{message: err.Error()}, contentHash

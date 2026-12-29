@@ -210,12 +210,12 @@ func (fm *FeedManager) startUpdatingFeed(ctx context.Context, feed content.Feed)
 		}
 	}
 
-	go fm.scheduleFeed(ctx, feed, d)
+	updates := fm.scheduler.ScheduleFeed(ctx, feed, d)
+	go fm.consumeUpdates(feed, updates)
 }
 
-func (fm *FeedManager) scheduleFeed(ctx context.Context, feed content.Feed, update time.Duration) {
-	fm.log.Infof("Scheduling update of feed %s", feed)
-	for update := range fm.scheduler.ScheduleFeed(ctx, feed, update) {
+func (fm *FeedManager) consumeUpdates(feed content.Feed, updates <-chan feed.UpdateData) {
+	for update := range updates {
 		fm.log.Infof("Update for feed %s", feed)
 		if update.IsErr() {
 			feed.AddUpdateError(fmt.Sprintf("%s: %s", time.Now().Format(time.UnixDate), update.Error()))
@@ -228,24 +228,24 @@ func (fm *FeedManager) scheduleFeed(ctx context.Context, feed content.Feed, upda
 }
 
 func (fm *FeedManager) stopUpdatingFeed(feed content.Feed) {
-	if feed.HubLink != "" && fm.hubbub != nil {
-		fm.hubbub.Unsubscribe(feed)
-	}
-
-	fm.log.Infoln("Stopping feed update for " + feed.Link)
-
 	users, err := fm.repo.Users(feed)
 	if err != nil {
 		fm.log.Printf("Error getting users for feed '%s': %v\n", feed, err)
-	} else {
-		if len(users) == 0 {
-			fm.log.Infoln("Removing orphan feed " + feed.String() + " from the database")
-
-			if err = fm.repo.Delete(feed); err != nil {
-				fm.log.Printf("Error deleting feed '%s' from the repository: %v\n", feed, err)
-			}
-		}
+		return
 	}
+	if len(users) != 0 {
+		return
+	}
+
+	if feed.HubLink != "" && fm.hubbub != nil {
+		fm.hubbub.Unsubscribe(feed)
+	}
+	fm.log.Infoln("Removing orphan feed " + feed.String() + " from the database")
+	if err := fm.repo.Delete(feed); err != nil {
+		fm.log.Printf("Error deleting feed '%s' from the repository: %v\n", feed, err)
+		return
+	}
+	fm.scheduler.Unschedule(feed)
 }
 
 func (fm FeedManager) updateFeed(feed content.Feed) {
