@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS readeef (
 )`, `
 CREATE TABLE IF NOT EXISTS users (
 	login TEXT PRIMARY KEY,
+	account_id TEXT NOT NULL DEFAULT '',
 	first_name TEXT,
 	last_name TEXT,
 	email TEXT,
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS articles (
 	description TEXT,
 	date TIMESTAMP WITH TIME ZONE,
 
+	crawled_at BIGINT NOT NULL,
 	UNIQUE(feed_id, link),
 	UNIQUE(feed_id, guid),
 	FOREIGN KEY(feed_id) REFERENCES feeds(id) ON DELETE CASCADE

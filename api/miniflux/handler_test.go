@@ -295,3 +295,22 @@ func TestSubscriptions(t *testing.T) {
 	c.request("DELETE", "feeds/1", "", 204, nil)
 	c.request("DELETE", "feeds/1", "", 404, nil)
 }
+
+func TestPreferencesFollowAccount(t *testing.T) {
+	c := newTestServer(t)
+	c.request("POST", "categories", `{"title":"Private"}`, 201, nil)
+	users := c.service.UserRepo()
+	u, err := users.Get(c.user.Login)
+	c.must(err)
+	// Rotating the password must preserve the account's library.
+	c.must(u.Password("password", nil))
+	c.must(users.Update(u))
+	if got := c.request("GET", "categories", "", 200, nil); !strings.Contains(got, "Private") {
+		t.Fatal("password rotation lost saved categories")
+	}
+	c.must(users.Delete(u))
+	c.must(users.Update(u))
+	if got := c.request("GET", "categories", "", 200, nil); strings.Contains(got, "Private") {
+		t.Fatal("new account inherited the deleted user's categories")
+	}
+}

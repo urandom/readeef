@@ -1,7 +1,9 @@
 package sql
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/pkg/errors"
@@ -66,6 +68,12 @@ func (r userRepo) Update(user content.User) error {
 				return nil
 			}
 
+			// Always allocate a fresh identity, even if the caller reused a deleted User.
+			var id [16]byte
+			if _, err := rand.Read(id[:]); err != nil {
+				return err
+			}
+			user.AccountID = hex.EncodeToString(id[:])
 			return r.db.WithNamedStmt(s.User.Create, tx, func(stmt *sqlx.NamedStmt) error {
 				if _, err := stmt.Exec(user); err != nil {
 					return errors.Wrap(err, "executing user create stmt")

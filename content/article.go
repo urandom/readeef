@@ -20,6 +20,7 @@ type Article struct {
 	Description string       `json:"description"`
 	Link        string       `json:"link"`
 	Date        time.Time    `json:"date"`
+	CrawledAt   int64        `db:"crawled_at" json:"-"` // Unix microseconds at first import
 	ChangedAt   sql.NullTime `db:"changed_at" json:"-"`
 
 	Read          bool   `json:"read"`

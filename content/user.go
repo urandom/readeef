@@ -21,6 +21,7 @@ type ProfileData map[string]interface{}
 
 // User represents a readeef user.
 type User struct {
+	AccountID string `db:"account_id" json:"-"`
 	Login     Login  `json:"login"`
 	FirstName string `db:"first_name" json:"firstName"`
 	LastName  string `db:"last_name" json:"lastName"`
