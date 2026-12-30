@@ -35,6 +35,7 @@ type testServer struct {
 }
 
 type testManager struct {
+	onAdd     func()
 	feed      content.Feed
 	removed   content.FeedID
 	refreshed []content.FeedID
@@ -47,7 +48,12 @@ func (m *testManager) RefreshFeed(f content.Feed) error {
 
 func (m *testManager) RefreshFeeds(ids []content.FeedID) { m.refreshed = ids }
 
-func (m *testManager) AddFeedByLink(string) (content.Feed, error) { return m.feed, nil }
+func (m *testManager) AddFeedByLink(string) (content.Feed, error) {
+	if m.onAdd != nil {
+		m.onAdd()
+	}
+	return m.feed, nil
+}
 func (m *testManager) DiscoverFeeds(string) ([]content.Feed, error) {
 	return []content.Feed{m.feed}, nil
 }
@@ -312,5 +318,40 @@ func TestPreferencesFollowAccount(t *testing.T) {
 	c.must(users.Update(u))
 	if got := c.request("GET", "categories", "", 200, nil); strings.Contains(got, "Private") {
 		t.Fatal("new account inherited the deleted user's categories")
+	}
+}
+
+func TestCategoryChangesDuringDiscovery(t *testing.T) {
+	for _, method := range []string{"PUT", "DELETE"} {
+		t.Run(method, func(t *testing.T) {
+			c := newTestServer(t)
+			c.token = c.key()
+			f := c.addFeed("discovered", c.user)
+			c.must(c.service.FeedRepo().DetachFrom(f, c.user))
+			c.request("POST", "categories", `{"title":"Old"}`, 201, nil)
+			status := 201
+			if method == "DELETE" {
+				status = 400
+			}
+			c.manager.onAdd = func() {
+				if method == "DELETE" {
+					c.request("DELETE", "categories/2", "", 204, nil)
+				} else {
+					c.request("PUT", "categories/2", `{"title":"New"}`, 201, nil)
+				}
+			}
+			c.request("POST", "feeds", `{"feed_url":"https://example.org/redirect","category_id":2}`, status, nil)
+			if got := c.request("GET", "categories", "", 200, nil); strings.Contains(got, "Old") {
+				t.Fatalf("old category was restored: %s", got)
+			}
+			var list []feed
+			c.request("GET", "feeds", "", 200, &list)
+			if method == "DELETE" && (len(list) != 0 || c.manager.removed != f.ID) {
+				t.Fatal("subscription or worker survived the category deletion")
+			}
+			if method == "PUT" && (len(list) != 1 || list[0].Category.ID != 2 || list[0].Category.Title != "New") {
+				t.Fatalf("feed did not follow the rename: %+v", list)
+			}
+		})
 	}
 }

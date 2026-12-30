@@ -209,6 +209,20 @@ func (s *server) addFeed(u content.User, r *http.Request) (interface{}, error) {
 	}
 	s.edits.Lock()
 	defer s.edits.Unlock()
+	// Discovery may have taken long enough for a concurrent rename or deletion.
+	if cat != uncategorized {
+		l, err = s.loadLibrary(u)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := l.categories[cat]; !ok {
+			// Discovery may already have started a new worker.
+			if users, err := feeds.Users(f); err == nil && len(users) == 0 {
+				s.manager.RemoveFeed(f)
+			}
+			return nil, badRequest("invalid category ID")
+		}
+	}
 	if _, err = feeds.Get(f.ID, u); err == nil {
 		return nil, badRequest("This feed already exists.")
 	} else if !content.IsNoContent(err) {
