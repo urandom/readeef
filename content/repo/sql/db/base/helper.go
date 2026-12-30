@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/urandom/readeef/content/repo/sql/db"
@@ -93,3 +94,20 @@ func (h Helper) RetryableErr(err error) bool {
 var (
 	sqlStmts = db.SqlStmts{}
 )
+
+// Upgrade4To5 stores a stable first-seen time for sync and a separate identity
+// for new accounts. Existing accounts keep their login-based preference keys.
+func Upgrade4To5(database *db.DB) error {
+	return database.WithTx(func(tx *sqlx.Tx) error {
+		if _, err := tx.Exec("ALTER TABLE users ADD COLUMN account_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+		// Older rows have no crawl history. Make them visible on the first sync.
+		now := time.Now().UnixNano() / 1000
+		if _, err := tx.Exec(fmt.Sprintf("ALTER TABLE articles ADD COLUMN crawled_at BIGINT NOT NULL DEFAULT %d", now)); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE readeef SET db_version = 5")
+		return err
+	})
+}

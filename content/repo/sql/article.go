@@ -689,7 +689,7 @@ func updateArticle(a content.Article, tx *sqlx.Tx, db *db.DB, log log.Log) (cont
 
 	s := db.SQL()
 
-	db.WithNamedStmt(s.Article.Update, tx, func(stmt *sqlx.NamedStmt) error {
+	err := db.WithNamedStmt(s.Article.Update, tx, func(stmt *sqlx.NamedStmt) error {
 		res, err := stmt.Exec(a)
 		if err != nil {
 			return errors.Wrap(err, "executing article update statement")
@@ -698,6 +698,7 @@ func updateArticle(a content.Article, tx *sqlx.Tx, db *db.DB, log log.Log) (cont
 		if num, err := res.RowsAffected(); err != nil && err == sql.ErrNoRows || num == 0 {
 			log.Infof("Creating article %s\n", a)
 
+			a.CrawledAt = time.Now().UnixNano() / 1000
 			id, err := db.CreateWithID(tx, s.Article.Create, a)
 
 			if err != nil {
@@ -711,7 +712,7 @@ func updateArticle(a content.Article, tx *sqlx.Tx, db *db.DB, log log.Log) (cont
 		return nil
 	})
 
-	return a, nil
+	return a, err
 }
 
 func instantiateStateTemplates(s db.SqlStmts) error {

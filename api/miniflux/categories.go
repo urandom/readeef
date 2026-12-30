@@ -12,7 +12,13 @@ import (
 
 const uncategorized = 1
 
-var libraryBucket = []byte("miniflux-libraries")
+func libraryKey(u content.User) (bucket, key []byte) {
+	if u.AccountID == "" {
+		// Only accounts created before schema version 5 use this bucket.
+		return []byte("miniflux-libraries"), []byte(u.Login)
+	}
+	return []byte("miniflux-account-libraries"), []byte(u.AccountID)
+}
 
 // Tags only exist while assigned to a feed. Keep Miniflux category IDs,
 // empty categories and per-user feed overrides separate from shared feeds.
@@ -43,12 +49,13 @@ type library struct {
 }
 
 func (l *library) save(db *bolt.DB, u content.User) error {
+	bucket, key := libraryKey(u)
 	return db.Update(func(tx *bolt.Tx) error {
-		b, err := tx.CreateBucketIfNotExists(libraryBucket)
+		b, err := tx.CreateBucketIfNotExists(bucket)
 		if err != nil {
 			return err
 		}
-		return putJSON(b, []byte(u.Login), l.prefs)
+		return putJSON(b, key, l.prefs)
 	})
 }
 
@@ -65,9 +72,10 @@ func (s *server) loadLibrary(u content.User) (*library, error) {
 		prefs: preferences{NextID: uncategorized, Titles: map[int64]string{}, Feeds: map[content.FeedID]feedPreference{}},
 		feeds: map[content.FeedID]*feed{}, categories: map[int64]category{},
 	}
+	bucket, key := libraryKey(u)
 	if err := s.db.View(func(tx *bolt.Tx) error {
-		if b := tx.Bucket(libraryBucket); b != nil {
-			if data := b.Get([]byte(u.Login)); data != nil {
+		if b := tx.Bucket(bucket); b != nil {
+			if data := b.Get(key); data != nil {
 				return json.Unmarshal(data, &l.prefs)
 			}
 		}

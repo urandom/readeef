@@ -24,9 +24,9 @@ func init() {
 
 const (
 	createFeedArticle = `
-INSERT INTO articles(feed_id, link, guid, title, description, date)
-	SELECT :feed_id, :link, :guid, :title, :description, :date EXCEPT
-	SELECT feed_id, link, CAST(:guid AS TEXT), CAST(:title as TEXT), CAST(:description AS TEXT), CAST(:date AS TIMESTAMP WITH TIME ZONE)
+INSERT INTO articles(feed_id, link, guid, title, description, date, crawled_at)
+	SELECT :feed_id, :link, :guid, :title, :description, :date, :crawled_at EXCEPT
+	SELECT feed_id, link, CAST(:guid AS TEXT), CAST(:title as TEXT), CAST(:description AS TEXT), CAST(:date AS TIMESTAMP WITH TIME ZONE), CAST(:crawled_at AS BIGINT)
 	FROM articles WHERE feed_id = :feed_id AND link = :link
 `
 

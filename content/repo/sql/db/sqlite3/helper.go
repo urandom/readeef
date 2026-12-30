@@ -31,6 +31,8 @@ func (h Helper) Upgrade(db *db.DB, old, new int) error {
 			err = upgrade2to3(db)
 		case 3:
 			err = upgrade3to4(db)
+		case 4:
+			err = base.Upgrade4To5(db)
 		}
 
 		if err != nil {
@@ -167,9 +169,9 @@ func init() {
 const (
 	// Casting to timestamp produces only the year
 	createFeedArticle = `
-INSERT INTO articles(feed_id, link, guid, title, description, date)
-	SELECT :feed_id, :link, :guid, :title, :description, :date EXCEPT
-	SELECT feed_id, link, :guid, :title, :description, :date 
+INSERT INTO articles(feed_id, link, guid, title, description, date, crawled_at)
+	SELECT :feed_id, :link, :guid, :title, :description, :date, :crawled_at EXCEPT
+	SELECT feed_id, link, :guid, :title, :description, :date, :crawled_at
 		FROM articles WHERE feed_id = :feed_id AND link = :link 
 `
 	getUserFeeds = `

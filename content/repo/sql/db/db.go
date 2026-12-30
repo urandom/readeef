@@ -28,7 +28,7 @@ type DB struct {
 }
 
 var (
-	dbVersion = 4
+	dbVersion = 5
 
 	helpers = make(map[string]Helper)
 )
@@ -162,7 +162,8 @@ func (db *DB) init() error {
 	var version int
 	if err := db.Get(&version, "SELECT db_version FROM readeef"); err != nil {
 		if err == sql.ErrNoRows {
-			version = dbVersion
+			_, err = db.Exec("INSERT INTO readeef(db_version) VALUES($1)", dbVersion)
+			return errors.Wrap(err, "initializing database version")
 		} else {
 			return errors.Wrap(err, "getting the current db_version")
 		}
@@ -178,15 +179,6 @@ func (db *DB) init() error {
 		if err := helper.Upgrade(db, version, dbVersion); err != nil {
 			return errors.Wrapf(err, "Error running upgrade function for %s driver", db.DriverName())
 		}
-	}
-
-	_, err := db.Exec(`DELETE FROM readeef`)
-	/* TODO: per-database statements */
-	if err == nil {
-		_, err = db.Exec(`INSERT INTO readeef(db_version) VALUES($1)`, dbVersion)
-	}
-	if err != nil {
-		return errors.Wrap(err, "initializing readeef utility table")
 	}
 
 	return nil

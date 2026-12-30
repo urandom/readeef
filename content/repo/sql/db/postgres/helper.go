@@ -49,6 +49,8 @@ func (h Helper) Upgrade(db *db.DB, old, new int) error {
 			err = upgrade2to3(db)
 		case 3:
 			err = upgrade3to4(db)
+		case 4:
+			err = base.Upgrade4To5(db)
 		}
 
 		if err != nil {
