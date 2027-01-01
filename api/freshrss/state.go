@@ -2,7 +2,6 @@ package freshrss
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/urandom/readeef/content"
 )
@@ -64,9 +63,8 @@ func (s *server) markRead(u content.User, r *http.Request) (interface{}, error) 
 		return nil, err
 	}
 	if ts > 0 {
-		// Reader timestamps are microseconds since the Unix epoch.
-		before := time.Unix(ts/1000000, (ts%1000000)*1000).UTC()
-		opts = append(opts, content.TimeRange(time.Time{}, before))
+		// Include the newest item in the snapshot reported by unread-count.
+		opts = append(opts, content.CrawlRange(0, ts))
 	}
 	return "OK", s.service.ArticleRepo().Read(true, u, opts...)
 }

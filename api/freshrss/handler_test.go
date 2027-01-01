@@ -4,6 +4,7 @@
 package freshrss
 
 import (
+	dbsql "database/sql"
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
@@ -80,7 +81,8 @@ func TestFreshRSSSync(t *testing.T) {
 	var cfg config.Log
 	cfg.Converted.Writer = ioutil.Discard
 	logger := log.WithStd(cfg)
-	service, err := sql.NewService("sqlite3", fmt.Sprintf("file:sync%d?mode=memory&cache=shared", time.Now().UnixNano()), logger)
+	dsn := fmt.Sprintf("file:sync%d?mode=memory&cache=shared", time.Now().UnixNano())
+	service, err := sql.NewService("sqlite3", dsn, logger)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -102,11 +104,24 @@ func TestFreshRSSSync(t *testing.T) {
 		})
 	}
 	f.Refresh(parsed)
+	start := time.Now().UnixNano() / 1000
 	newArticles, err := service.FeedRepo().Update(f)
 	must(err)
 	if len(newArticles) != 16 {
 		t.Fatalf("created %d articles", len(newArticles))
 	}
+	if newArticles[0].CrawledAt < start {
+		t.Fatal("new import did not record its crawl time")
+	}
+	// Space the original imports one second apart, independently of the
+	// publication dates. A later refresh must leave these times untouched.
+	database, err := dbsql.Open("sqlite3", dsn)
+	must(err)
+	defer database.Close()
+	_, err = database.Exec("UPDATE articles SET crawled_at = (2000 + id) * 1000000")
+	must(err)
+	_, err = service.FeedRepo().Update(f)
+	must(err)
 	c := client{t: t, handler: Handler(service, manager, []processor.Article{processor.ProxyHTTP{}}, nil, 2, logger)}
 	c.request("user-info", nil, 401)
 	c.request("/accounts/ClientLogin", url.Values{"Email": {"reader"}, "Passwd": {"wrong"}}, 401)
@@ -132,11 +147,13 @@ func TestFreshRSSSync(t *testing.T) {
 	c.check("tag/list", nil, labelPrefix+"A B", `"type":"folder"`)
 	c.check("subscription/list", nil, `"title":"News"`, `"label":"All"`, `"htmlUrl":"https://example.org/"`)
 	must(service.ArticleRepo().Read(false, u))
-	c.check("unread-count", nil, `"max":16`, `"newestItemTimestampUsec":"1016000000"`, labelPrefix+"A B")
+	c.check("unread-count", nil, `"max":16`, `"newestItemTimestampUsec":"2016000000"`, labelPrefix+"A B")
 	c.check("stream/items/ids?s="+readingList+"&n=50", nil, `"itemRefs":[{"id":"16"},{"id":"15"}]`, `"continuation":"15"`)
 	c.check("stream/items/ids?s=feed/1&c=15", nil, `"itemRefs":[{"id":"14"},{"id":"13"}]`)
-	c.check("stream/items/ids?s=feed/1&c=2&r=o&ot=1014", nil, `"itemRefs":[{"id":"15"},{"id":"16"}]`)
-	c.check("stream/items/ids?s=feed/1&c=15&nt=1003", nil, `"itemRefs":[{"id":"2"},{"id":"1"}]`)
+	c.check("stream/items/ids?s=feed/1&c=2&r=o&ot=2014", nil, `"itemRefs":[{"id":"15"},{"id":"16"}]`)
+	c.check("stream/items/ids?s=feed/1&c=15&nt=2003", nil, `"itemRefs":[{"id":"2"},{"id":"1"}]`)
+	c.check("stream/contents/reading-list?ot=2015", nil, `"published":1016`, `"timestampUsec":"2016000000"`, `"crawlTimeMsec":"2016000"`)
+	c.request("stream/items/ids?ot=9223372036854775807", nil, 400)
 	c.check("stream/contents/reading-list?n=1&c=16", nil, "Story 15", `"continuation":"15"`)
 	c.check("stream/contents/"+labelPrefix+"A%20B?n=1", nil, itemPrefix+"0000000000000010", `"content":"Hello"`, `"streamId":"feed/1"`, unread)
 	c.check("stream/items/contents", url.Values{"i": {"16", itemPrefix + "000000000000000f"}}, "Story 16", "Story 15")
@@ -158,9 +175,9 @@ func TestFreshRSSSync(t *testing.T) {
 	c.check("stream/items/ids?s="+readingList+"&xt="+read, nil, `"id":"14"`)
 	c.request("edit-tag", url.Values{"i": {"16"}, "r": {read, starred}}, 200)
 	c.check("stream/items/ids?s="+starred, nil, `"itemRefs":[{"id":"15"}]`)
-	c.request("mark-all-as-read", url.Values{"s": {labelPrefix + "All"}, "ts": {"1014500000"}}, 200)
+	c.request("mark-all-as-read", url.Values{"s": {labelPrefix + "All"}, "ts": {"2014000000"}}, 200)
 	c.check("stream/items/ids?s="+unread, nil, `"itemRefs":[{"id":"16"}]`)
-	c.request("mark-all-as-read", url.Values{"s": {"feed/1"}}, 200)
+	c.request("mark-all-as-read", url.Values{"s": {"feed/1"}, "ts": {"2016000000"}}, 200)
 	c.check("unread-count", nil, `"max":0`)
 
 	c.request("rename-tag", url.Values{"s": {labelPrefix + "All"}, "dest": {labelPrefix + "New"}}, 200)

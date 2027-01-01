@@ -523,6 +523,14 @@ func constructSQLQueryOptions(
 			args["changed_before"] = opts.ChangedBefore
 		}
 	}
+	if opts.CrawledAfter > 0 {
+		whereSlice = append(whereSlice, "a.crawled_at > :crawled_after")
+		args["crawled_after"] = opts.CrawledAfter
+	}
+	if opts.CrawledThrough > 0 {
+		whereSlice = append(whereSlice, "a.crawled_at <= :crawled_through")
+		args["crawled_through"] = opts.CrawledThrough
+	}
 	// An ID cursor must not replace the date window on subsequent pages.
 	if opts.SortField == content.SortByID || opts.IncludeChanges {
 		if opts.BeforeID > 0 {
@@ -657,6 +665,8 @@ func constructSQLQueryOptions(
 		fields = append(fields, "a.id")
 	case content.SortByDate:
 		fields = append(fields, "a.date")
+	case content.SortByCrawl:
+		fields = append(fields, "a.crawled_at")
 	case content.SortByChange:
 		fields = append(fields, "COALESCE(ac.changed_at, a.date)")
 	case content.SortByTitle:
