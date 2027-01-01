@@ -70,6 +70,11 @@ The emulator supports subscription and folder management, unread counts,
 article sync, and read and starred states. Folders correspond to readeef
 feed tags. Per-article labels and custom feed titles are unsupported.
 
+FreshRSS sync uses the time each article first reached readeef. Upgrading to
+database schema version 5 assigns existing articles the upgrade time, so the
+first sync may return older articles again. Explicit item requests accept up
+to the configured article limit or 500 IDs, whichever is lower.
+
 ### Connecting a Miniflux client
 
 Add `"miniflux"` to the existing emulator list and restart readeef.

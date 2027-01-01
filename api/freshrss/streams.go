@@ -2,6 +2,7 @@ package freshrss
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -127,14 +128,17 @@ func (s *server) query(u content.User, stream string, v url.Values) ([]content.Q
 	if err != nil {
 		return nil, 0, err
 	}
-	var after, before time.Time
-	if ot > 0 {
-		after = time.Unix(ot, 0).UTC()
+	// ot and nt are exclusive bounds in seconds. The snapshot cutoff
+	// accepted by CrawlRange is inclusive and measured in microseconds.
+	const micros = 1000000
+	if ot > math.MaxInt64/micros || nt > math.MaxInt64/micros {
+		return nil, 0, errBadRequest
 	}
+	var through int64
 	if nt > 0 {
-		before = time.Unix(nt, 0).UTC()
+		through = nt*micros - 1
 	}
-	opts = append(opts, order(v), content.TimeRange(after, before), content.Paging(int(n)+1, 0))
+	opts = append(opts, order(v), content.CrawlRange(ot*micros, through), content.Paging(int(n)+1, 0))
 	return opts, int(n), nil
 }
 
@@ -261,8 +265,8 @@ func (s *server) articles(u content.User, opts []content.QueryOpt, n int) (resul
 		items = append(items, result{
 			"id": fmt.Sprintf("%s%016x", itemPrefix, a.ID), "title": a.Title,
 			"published": a.Date.Unix(), "updated": a.Date.Unix(),
-			"crawlTimeMsec": fmt.Sprint(a.Date.UnixNano() / 1000000),
-			"timestampUsec": fmt.Sprint(a.Date.UnixNano() / 1000),
+			"crawlTimeMsec": fmt.Sprint(a.CrawledAt / 1000),
+			"timestampUsec": fmt.Sprint(a.CrawledAt),
 			"canonical":     links, "alternate": links, "summary": result{"content": a.Description},
 			"categories": append(categories, labels[a.FeedID]...), "origin": origins[a.FeedID],
 		})

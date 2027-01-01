@@ -53,6 +53,7 @@ const (
 	SortByChange
 	SortByTitle
 	SortByStatus
+	SortByCrawl
 )
 
 const (
@@ -81,6 +82,8 @@ type QueryOptions struct {
 	AfterID         ArticleID
 	BeforeDate      time.Time
 	AfterDate       time.Time
+	CrawledAfter    int64
+	CrawledThrough  int64
 	IncludeChanges  bool
 	ChangedAfter    time.Time
 	ChangedBefore   time.Time
@@ -144,6 +147,14 @@ func TimeRange(after, before time.Time) QueryOpt {
 	return QueryOpt{func(o *QueryOptions) {
 		o.AfterDate = after
 		o.BeforeDate = before
+	}}
+}
+
+// CrawlRange restricts first imports to (after, through] in Unix microseconds.
+// A zero bound leaves that side of the range open.
+func CrawlRange(after, through int64) QueryOpt {
+	return QueryOpt{func(o *QueryOptions) {
+		o.CrawledAfter, o.CrawledThrough = after, through
 	}}
 }
 

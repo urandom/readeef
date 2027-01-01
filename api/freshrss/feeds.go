@@ -88,13 +88,13 @@ func (s *server) unreadCount(u content.User, _ *http.Request) (interface{}, erro
 		if err != nil {
 			return nil, err
 		}
-		latest, err := articles.ForUser(u, scope, filters, content.Sorting(content.SortByDate, content.DescendingOrder), content.Paging(1, 0))
+		latest, err := articles.ForUser(u, scope, filters, content.Sorting(content.SortByCrawl, content.DescendingOrder), content.Paging(1, 0))
 		if err != nil {
 			return nil, err
 		}
 		c := count{ID: feedStream(f.ID), Count: n}
 		if len(latest) > 0 {
-			c.Newest = latest[0].Date.UnixNano() / 1000
+			c.Newest = latest[0].CrawledAt
 		}
 		counts = append(counts, c)
 		total.add(c)
