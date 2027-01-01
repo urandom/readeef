@@ -280,11 +280,20 @@ type staleArgs struct {
 func (r articleRepo) RemoveStaleUnreadRecords() error {
 	r.log.Infof("Removing stale unread article records")
 
+	cutoff := time.Now().AddDate(0, -1, 0)
+	if r.trackChanges {
+		return r.applyTrackedState(
+			"SELECT user_login, article_id, :changed_at FROM users_articles_unread WHERE insert_date < :insert_date",
+			r.db.SQL().Article.DeleteStaleUnreadRecords,
+			map[string]interface{}{"insert_date": cutoff},
+		)
+	}
+
 	if err := r.db.WithNamedStmt(
 		r.db.SQL().Article.DeleteStaleUnreadRecords,
 		nil,
 		func(stmt *sqlx.NamedStmt) error {
-			_, err := stmt.Exec(staleArgs{time.Now().AddDate(0, -1, 0)})
+			_, err := stmt.Exec(staleArgs{cutoff})
 			return err
 		},
 	); err != nil {
@@ -426,17 +435,8 @@ func (r articleRepo) setState(
 		if exists {
 			where += "NOT "
 		}
-		query := `INSERT INTO users_articles_changes (user_login, article_id, changed_at)
-			SELECT uf.user_login, a.id, :changed_at FROM articles a ` + s.Article.CountUserFeedsJoin + join + where + `NULL
-			ON CONFLICT (user_login, article_id) DO UPDATE SET changed_at = excluded.changed_at`
-		args["changed_at"] = time.Now().UTC()
-		return db.WithTx(func(tx *sqlx.Tx) error {
-			if _, err := tx.NamedExec(query, args); err != nil {
-				return errors.Wrap(err, "recording article state changes")
-			}
-			_, err := tx.NamedExec(buf.String(), args)
-			return errors.Wrap(err, "executing article state statement")
-		})
+		affected := "SELECT uf.user_login, a.id, :changed_at FROM articles a " + s.Article.CountUserFeedsJoin + join + where + "NULL"
+		return r.applyTrackedState(affected, buf.String(), args)
 	}
 	if err := db.WithNamedStmt(buf.String(), nil, func(stmt *sqlx.NamedStmt) error {
 		_, err := stmt.Exec(args)
@@ -446,6 +446,21 @@ func (r articleRepo) setState(
 	}
 
 	return nil
+}
+
+// Record exactly the rows about to change, then apply the mutation in the
+// same transaction. A lock retry must repeat both steps with a fresh timestamp.
+func (r articleRepo) applyTrackedState(affected, mutation string, args map[string]interface{}) error {
+	query := `INSERT INTO users_articles_changes (user_login, article_id, changed_at) ` + affected + `
+		ON CONFLICT (user_login, article_id) DO UPDATE SET changed_at = excluded.changed_at`
+	return r.db.WithTxRetry(func(tx *sqlx.Tx) error {
+		args["changed_at"] = time.Now().UTC()
+		if _, err := tx.NamedExec(query, args); err != nil {
+			return errors.Wrap(err, "recording article state changes")
+		}
+		_, err := tx.NamedExec(mutation, args)
+		return errors.Wrap(err, "executing article state statement")
+	})
 }
 
 func constructSQLQueryOptions(

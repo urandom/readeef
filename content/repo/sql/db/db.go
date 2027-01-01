@@ -126,6 +126,18 @@ func (db *DB) WithStmt(query string, tx *sqlx.Tx, cb func(*sqlx.Stmt) error) err
 	}, backoff.WithMaxRetries(backoff.NewExponentialBackOff(), 5))
 }
 
+// WithTxRetry retries the entire transaction after a transient lock error.
+// The callback must be safe to repeat after rollback.
+func (db *DB) WithTxRetry(cb func(*sqlx.Tx) error) error {
+	return backoff.Retry(func() error {
+		err := db.WithTx(cb)
+		if err != nil && !db.helper.RetryableErr(err) {
+			return backoff.Permanent(err)
+		}
+		return err
+	}, backoff.WithMaxRetries(backoff.NewExponentialBackOff(), 5))
+}
+
 func (db *DB) WithTx(cb func(*sqlx.Tx) error) error {
 	tx, err := db.Beginx()
 	if err != nil {
