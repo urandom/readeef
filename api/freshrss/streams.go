@@ -143,6 +143,11 @@ func (s *server) itemIDs(u content.User, r *http.Request) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A page of references must fit in one subsequent items/contents request.
+	if n > s.batchLimit() {
+		n = s.batchLimit()
+		opts = append(opts, content.Paging(n+1, 0))
+	}
 	ids, err := s.service.ArticleRepo().IDs(u, opts...)
 	if err != nil {
 		return nil, err
@@ -193,7 +198,20 @@ func articleIDs(values []string) ([]content.ArticleID, error) {
 	return ids, nil
 }
 
+// Leave room for the login and user filters in SQLite's parameter budget.
+func (s *server) batchLimit() int {
+	if s.limit > 0 && s.limit < 500 {
+		return s.limit
+	}
+	return 500
+}
+
 func (s *server) items(u content.User, r *http.Request) (interface{}, error) {
+	// Explicit ID lists have no continuation cursor. Reject oversized batches
+	// instead of silently returning a partial result.
+	if len(r.Form["i"]) > s.batchLimit() {
+		return nil, errBadRequest
+	}
 	ids, err := articleIDs(r.Form["i"])
 	if err != nil {
 		return nil, err

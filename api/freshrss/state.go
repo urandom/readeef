@@ -32,16 +32,24 @@ func (s *server) editTag(u content.User, r *http.Request) (interface{}, error) {
 		return nil, errBadRequest
 	}
 	articles := s.service.ArticleRepo()
-	opts := []content.QueryOpt{content.IDs(ids), content.Filters(content.GetUserFilters(u))}
-	if value, ok := changes[read]; ok {
-		if err := articles.Read(value, u, opts...); err != nil {
-			return nil, err
+	filters := content.Filters(content.GetUserFilters(u))
+	for len(ids) > 0 {
+		n := s.batchLimit()
+		if n > len(ids) {
+			n = len(ids)
 		}
-	}
-	if value, ok := changes[starred]; ok {
-		if err := articles.Favor(value, u, opts...); err != nil {
-			return nil, err
+		opts := []content.QueryOpt{content.IDs(ids[:n]), filters}
+		if value, ok := changes[read]; ok {
+			if err := articles.Read(value, u, opts...); err != nil {
+				return nil, err
+			}
 		}
+		if value, ok := changes[starred]; ok {
+			if err := articles.Favor(value, u, opts...); err != nil {
+				return nil, err
+			}
+		}
+		ids = ids[n:]
 	}
 	return "OK", nil
 }

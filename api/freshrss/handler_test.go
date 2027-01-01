@@ -141,6 +141,11 @@ func TestFreshRSSSync(t *testing.T) {
 	c.check("stream/contents/"+labelPrefix+"A%20B?n=1", nil, itemPrefix+"0000000000000010", `"content":"Hello"`, `"streamId":"feed/1"`, unread)
 	c.check("stream/items/contents", url.Values{"i": {"16", itemPrefix + "000000000000000f"}}, "Story 16", "Story 15")
 
+	c.request("stream/items/contents", url.Values{"i": {"1", "2", "3"}}, 400)
+	c.request("edit-tag", url.Values{"i": {"1", "2", "3"}, "a": {read}}, 200)
+	c.check("unread-count", nil, `"max":13`)
+	c.request("edit-tag", url.Values{"i": {"1", "2", "3"}, "r": {read}}, 200)
+	c.request("edit-tag", url.Values{"i": {"1", "2", "bad"}, "a": {read}}, 400)
 	c.request("edit-tag", url.Values{"i": {"1"}, "a": {read}, "T": {"invalid"}}, 401)
 	c.request("edit-tag", url.Values{"a": {read}}, 400)
 	c.request("edit-tag", url.Values{"i": {"1", "invalid"}, "a": {read}}, 400)
